@@ -60,6 +60,12 @@ window.google = { script: { run: (function () { function armar(bien, mal) { retu
   .hoja iframe { flex:1; background:#fff; border:0; border-radius:10px; }
   .hoja button { margin:0; }
   .dos { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  #carga { position:fixed; inset:0; background:rgba(0,0,0,.6); display:flex; align-items:center; justify-content:center; padding:20px; z-index:10; }
+  #carga[hidden] { display:none; }
+  #carga div { background:var(--tarjeta); border-radius:16px; padding:24px 28px; text-align:center; max-width:320px; }
+  #carga i { display:block; width:48px; height:48px; margin:0 auto 14px; border:5px solid var(--linea); border-top-color:var(--rojo); border-radius:50%; animation:gira .8s linear infinite; }
+  #carga b { font-size:19px; }
+  @keyframes gira { to { transform:rotate(360deg); } }
 </style>
 </head>
 <body>
@@ -67,6 +73,7 @@ window.google = { script: { run: (function () { function armar(bien, mal) { retu
 <main id="m"></main>
 <footer id="pie" hidden></footer>
 <div id="aviso" role="status"></div>
+<div id="carga" role="status" hidden><div><i></i><b id="cargando"></b><div class="suave" id="espera" style="margin-top:6px"></div></div></div>
 <script>
   var llave = '', sem = null, ocupado = false;
   var $ = function (id) { return document.getElementById(id); };
@@ -104,10 +111,26 @@ window.google = { script: { run: (function () { function armar(bien, mal) { retu
     document.body.appendChild(velo);
   }
 
+  // Cada viaje a Google tarda unos segundos: mientras tanto se tapa la pantalla y se dice qué está haciendo.
+  var lento;
+  function cargando(texto) {
+    clearTimeout(lento);
+    $('carga').hidden = !texto;
+    if (!texto) return;
+    $('aviso').style.display = 'none';
+    $('cargando').textContent = texto; $('espera').textContent = 'Espera un momento';
+    lento = setTimeout(function () { $('espera').textContent = 'Sigue trabajando. No cierres la página.'; }, 8000);
+  }
+  function queHace(funcion, accion) {
+    return { entrar: 'Entrando…', olvide: 'Enviando el código…', restablecer: 'Guardando tu clave…', guardarDia: 'Guardando…',
+      terminar: 'Guardando la semana…', anular: 'Anulando…', entregar: 'Guardando…', cambiarClave: 'Guardando tu clave…',
+      hoja: 'Abriendo la hoja…', acumulado: 'Armando el impreso…' }[funcion === 'pedir' ? accion : funcion] || 'Cargando…';
+  }
+
   function servidor(funcion, args, luego) {
     if (ocupado) return;
-    ocupado = true; document.body.style.cursor = 'wait';
-    var fin = function () { ocupado = false; document.body.style.cursor = ''; };
+    ocupado = true; cargando(queHace(funcion, args[1]));
+    var fin = function () { ocupado = false; cargando(''); };
     var r = google.script.run
       .withSuccessHandler(function (res) { fin(); luego(res); })
       .withFailureHandler(function () { fin(); aviso('No hubo conexión. Intenta de nuevo.'); });
@@ -131,7 +154,7 @@ window.google = { script: { run: (function () { function armar(bien, mal) { retu
       servidor('entrar', [u.value, c.value], function (r) {
         if (!r.ok) { aviso(r.error); return; }
         llave = r.llave; $('quien').textContent = r.nombre;
-        if (r.cambiar) formClave(c.value); else cargar(null);
+        if (r.cambiar) formClave(c.value); else if (r.semana) pintar(r.semana); else cargar(null);
       });
     } }, [u, c, el('button', { class: 'p ancho', type: 'submit', texto: 'Entrar' }),
       el('div', { class: 'centro' }, [boton('Primera vez u olvidé mi clave', 'liso', function () { olvido(u.value); })])])]);
@@ -179,6 +202,8 @@ window.google = { script: { run: (function () { function armar(bien, mal) { retu
 
   // ---------- La semana ----------
   function cargar(lunes) { pedir('semana', { lunes: lunes }, pintar); }
+  var viejo = false;                                     // se marcó algo como entregado: la semana en pantalla hay que pedirla de nuevo
+  function volver() { if (sem && !viejo) pintar(sem); else cargar(sem && sem.lunes); }
 
   function textoDia(d) {
     return d.junta ? 'Junta Nacional: no se piden gastos' : d.permiso ? 'Permiso ' + String(d.permiso).replace('.', ',') + ' h' : 'Sin permiso';
@@ -202,7 +227,7 @@ window.google = { script: { run: (function () { function armar(bien, mal) { retu
   }
 
   function pintar(r) {
-    sem = r;
+    sem = r; viejo = false;
     var h = r.hoja, hijos = [];
     var ant = boton('‹', '', function () { cargar(r.anterior); }), sig = boton('›', '', function () { cargar(r.siguiente); });
     ant.setAttribute('aria-label', 'Semana anterior'); sig.setAttribute('aria-label', 'Semana siguiente');
@@ -322,7 +347,7 @@ window.google = { script: { run: (function () { function armar(bien, mal) { retu
   // ---------- Mi cuenta y las hojas ----------
   function cuenta() {
     pantalla([
-      boton('‹ Volver', 'liso', function () { cargar(sem && sem.lunes); }),
+      boton('‹ Volver', 'liso', volver),
       boton('Para el tesorero e historial', 'ancho', misHojas),
       boton('Cambiar mi clave', 'ancho', function () { formClave(); }),
       boton('Salir', 'ancho', salir)
@@ -339,7 +364,7 @@ window.google = { script: { run: (function () { function armar(bien, mal) { retu
     var guardadas = r.hojas.filter(function (h) { return h.estado === 'Terminada'; });
     var pendientes = guardadas.filter(function (h) { return !h.entregada; }).reverse();
     var entregadas = guardadas.filter(function (h) { return h.entregada; });
-    var hijos = [boton('‹ Volver', 'liso', function () { cargar(sem && sem.lunes); }), el('h2', { texto: 'Para el tesorero' })];
+    var hijos = [boton('‹ Volver', 'liso', volver), el('h2', { texto: 'Para el tesorero' })];
     r.sinGuardar.forEach(function (s) {
       hijos.push(boton('Sin guardar: semana ' + corta(s.semana) + ' ›', 'ancho mal', function () { cargar(s.lunes); }));
     });
@@ -366,7 +391,7 @@ window.google = { script: { run: (function () { function armar(bien, mal) { retu
     var entregar = boton('Ya se las entregué al tesorero', 'ancho', function () {
       var n = numeros();
       preguntar('¿Ya le entregaste ' + semanas(n.length) + ' al tesorero? Salen de la lista de pendientes.',
-        function () { pedir('entregar', { numeros: n }, pintarHistorial); });
+        function () { pedir('entregar', { numeros: n }, function (x) { viejo = true; pintarHistorial(x); }); });
     });
     if (pendientes.length) {
       hijos.push(el('div', { class: 'fila', style: 'margin:6px 0 12px' }, [el('span', { class: 'suave', texto: 'Total marcado' }), total]), imprimir, entregar);
@@ -378,7 +403,7 @@ window.google = { script: { run: (function () { function armar(bien, mal) { retu
         el('span', {}, [el('b', { texto: 'Semana ' + corta(h.semana) }), el('div', { class: 'suave', texto: h.numero })]),
         el('span', { class: 'valor', texto: pesos(h.total) })]));
       hijos.push(el('div', { class: 'centro' }, [boton('No la he entregado', 'liso', function () {
-        pedir('entregar', { numeros: [h.numero], deshacer: true }, pintarHistorial);
+        pedir('entregar', { numeros: [h.numero], deshacer: true }, function (x) { viejo = true; pintarHistorial(x); });
       })]));
     });
     pantalla(hijos);
