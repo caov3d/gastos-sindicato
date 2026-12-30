@@ -37,6 +37,7 @@ window.google = { script: { run: (function () { function armar(bien, mal) { retu
   button { cursor:pointer; border:1px solid var(--linea); background:var(--tarjeta); padding:14px; }
   button:disabled { opacity:.4; cursor:default; }
   .ancho { display:block; width:100%; margin-bottom:10px; }
+  [hidden] { display:none !important; }
   .p { background:var(--rojo); border-color:var(--rojo); color:#fff; font-weight:700; }
   .liso { border:0; background:none; color:var(--suave); text-decoration:underline; padding:10px; }
   .centro { text-align:center; }
@@ -252,16 +253,11 @@ window.google = { script: { run: (function () { function armar(bien, mal) { retu
       if (r.cerrada && !d.renglones.length) return;
       hijos.push(filaDia(d));
     });
-    if (r.pendiente.semanas) hijos.push(boton('Para el tesorero: ' + pesos(r.pendiente.total) + ' · ' + semanas(r.pendiente.semanas) + ' ›', 'ancho', misHojas));
     hijos.push(el('div', { class: 'centro' }, [boton('Mi cuenta', 'liso', cuenta)]));
     pantalla(hijos);
-    if (!r.cerrada) {
-      var terminar = boton('Revisar y guardar', 'p', revisar);
-      terminar.disabled = !r.dias.some(function (d) { return d.renglones.length; });
-      $('pie').replaceChildren(el('div', { class: 'fila' }, [el('div', {}, [el('div', { class: 'suave', texto: 'Total' }),
-        el('b', { style: 'font-size:24px', texto: pesos(r.total) })]), terminar]));
-      $('pie').hidden = false;
-    }
+    $('pie').replaceChildren(el('div', { class: 'fila' }, [el('div', {}, [el('div', { class: 'suave', texto: 'Total de la semana' }),
+      el('b', { style: 'font-size:24px', texto: pesos(r.total) })]), boton('Imprimir semanas', 'p', misHojas)]));
+    $('pie').hidden = false;
   }
 
   function reducir(archivo, luego) {
@@ -323,32 +319,11 @@ window.google = { script: { run: (function () { function armar(bien, mal) { retu
     cuentas();
   }
 
-  // ---------- Revisar antes de imprimir ----------
-  function revisar() {
-    var lineas = [], faltan = sem.dias.filter(debe);
-    sem.dias.forEach(function (d) {
-      if (!d.renglones.length) return;
-      lineas.push(el('div', { style: 'margin:8px 0 2px' }, [el('b', { texto: d.nombre + ' ' + d.fecha.split(' ')[0] })]));
-      d.renglones.forEach(function (r) { lineas.push(el('div', { class: 'fila' }, [el('span', { texto: r.concepto }), el('span', { class: 'valor', texto: r.valor ? pesos(r.valor) : '' })])); });
-    });
-    pantalla([
-      boton('‹ Volver y corregir', 'liso', function () { pintar(sem); }),
-      el('h2', { texto: 'Revisa antes de guardar' }),
-      el('div', { class: 't' }, lineas.concat([el('hr', { style: 'border:0;border-top:1px solid var(--linea);margin:12px 0' }),
-        el('div', { class: 'fila' }, [el('b', { texto: 'TOTAL' }), el('b', { style: 'font-size:24px', texto: pesos(sem.total) })]),
-        el('div', { class: 'suave', texto: sem.enLetras })])),
-      faltan.length ? el('p', { class: 'mal centro', texto: 'No va en la hoja, porque no escribiste qué hiciste: ' +
-        faltan.map(function (d) { return d.nombre.toLowerCase() + ' ' + d.fecha.split(' ')[0]; }).join(', ') + '.' }) : null,
-      el('p', { class: 'suave centro', texto: 'Con esto se cierra tu semana y queda guardada. La imprimes cuando el tesorero la pida.' }),
-      boton('Está bien, guardar', 'p ancho', function () { pedir('terminar', { lunes: sem.lunes }, function (r) { pintar(r); aviso('Semana guardada ✓'); }); })
-    ]);
-  }
-
   // ---------- Mi cuenta y las hojas ----------
   function cuenta() {
     pantalla([
       boton('‹ Volver', 'liso', volver),
-      boton('Para el tesorero e historial', 'ancho', misHojas),
+      boton('Imprimir semanas e historial', 'ancho', misHojas),
       boton('Cambiar mi clave', 'ancho', function () { formClave(); }),
       boton('Salir', 'ancho', salir)
     ]);
@@ -357,40 +332,47 @@ window.google = { script: { run: (function () { function armar(bien, mal) { retu
   function semanas(n) { return n + (n === 1 ? ' semana' : ' semanas'); }
   function corta(s) { return s.replace(/ de \d{4}$/, ''); }
 
-  // Lo que se le debe al tesorero (se acumula hasta que él lo pida) y, debajo, lo que ya se entregó.
+  // Las semanas que faltan por entregar (se acumulan hasta que el tesorero las pida) y, debajo, lo que ya se entregó.
   function misHojas() { pedir('misHojas', {}, pintarHistorial); }
 
   function pintarHistorial(r) {
     var guardadas = r.hojas.filter(function (h) { return h.estado === 'Terminada'; });
-    var pendientes = guardadas.filter(function (h) { return !h.entregada; }).reverse();
+    var pendientes = guardadas.filter(function (h) { return !h.entregada; }).concat(r.abiertas)
+      .sort(function (x, y) { return x.lunes < y.lunes ? -1 : 1; });
     var entregadas = guardadas.filter(function (h) { return h.entregada; });
-    var hijos = [boton('‹ Volver', 'liso', volver), el('h2', { texto: 'Para el tesorero' })];
-    r.sinGuardar.forEach(function (s) {
-      hijos.push(boton('Sin guardar: semana ' + corta(s.semana) + ' ›', 'ancho mal', function () { cargar(s.lunes); }));
-    });
-    if (!pendientes.length) hijos.push(el('p', { class: 'suave', texto: 'No tienes semanas pendientes.' }));
+    var hijos = [boton('‹ Volver', 'liso', volver), el('h2', { texto: 'Imprimir semanas' })];
+    if (!pendientes.length) hijos.push(el('p', { class: 'suave', texto: 'Todavía no hay días anotados sin entregar.' }));
+    else hijos.push(el('p', { class: 'suave', texto: 'Marca las que quieras. Sale una semana por media carta.' }));
     var casillas = [], total = el('b', { style: 'font-size:24px' });
     function marcadas() { return casillas.filter(function (c) { return c.caja.checked; }).map(function (c) { return c.h; }); }
+    function numeros(m) { return m.filter(function (h) { return h.numero; }).map(function (h) { return h.numero; }); }
     function sumar() {
       var m = marcadas();
       total.textContent = pesos(m.reduce(function (s, h) { return s + h.total; }, 0));
-      imprimir.disabled = entregar.disabled = !m.length;
+      imprimir.disabled = !m.length;
+      // Entregar solo se ofrece cuando todo lo marcado ya pasó a hoja (ya se pudo imprimir).
+      entregar.hidden = !m.length || numeros(m).length < m.length;
     }
-    function numeros() { return marcadas().map(function (h) { return h.numero; }); }
     pendientes.forEach(function (h) {
       var caja = el('input', { type: 'checkbox', style: 'width:24px;height:24px;margin:0 12px 0 0;flex:none' });
-      caja.checked = true; caja.onchange = sumar;
+      caja.checked = !h.enCurso; caja.onchange = sumar;          // la semana que va corriendo se marca solo si se quiere
       casillas.push({ caja: caja, h: h });
       hijos.push(el('label', { class: 't ancho fila', style: 'font-weight:400' }, [caja,
-        el('span', { style: 'flex:1' }, [el('b', { texto: 'Semana ' + corta(h.semana) }), el('div', { class: 'suave', texto: h.numero })]),
+        el('span', { style: 'flex:1' }, [el('b', { texto: 'Semana ' + corta(h.semana) }),
+          el('div', { class: 'suave', texto: h.numero || (h.enCurso ? 'Esta semana, todavía en curso' : 'Sin imprimir') })]),
         el('span', { class: 'valor', texto: pesos(h.total) })]));
     });
     var imprimir = boton('Imprimir', 'p ancho', function () {
-      pedir('acumulado', { numeros: numeros() }, function (x) { mostrar('Acumulado', x.html); });
+      var m = marcadas();
+      var ir = function () {
+        pedir('acumulado', { numeros: numeros(m), semanas: m.filter(function (h) { return !h.numero; }).map(function (h) { return h.lunes; }) },
+          function (x) { viejo = true; pintarHistorial(x.historial); mostrar('Para imprimir', x.html); });
+      };
+      if (m.some(function (h) { return h.enCurso; })) preguntar('La semana en curso se cierra con lo que llevas anotado. ¿Imprimir?', ir); else ir();
     });
     var entregar = boton('Ya se las entregué al tesorero', 'ancho', function () {
-      var n = numeros();
-      preguntar('¿Ya le entregaste ' + semanas(n.length) + ' al tesorero? Salen de la lista de pendientes.',
+      var n = numeros(marcadas());
+      preguntar('¿Ya le entregaste ' + semanas(n.length) + ' al tesorero? Salen de la lista.',
         function () { pedir('entregar', { numeros: n }, function (x) { viejo = true; pintarHistorial(x); }); });
     });
     if (pendientes.length) {
