@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gastos">
+<meta name="robots" content="noindex">
+<link rel="apple-touch-icon" href="icono.png">
+<link rel="icon" href="icono.png">
+<title>Relación de gastos</title>
+<script>
+// Hace de google.script.run: cada llamada va al mismo programa, sin cuentas ni galletas.
+window.google = { script: { run: (function () { function armar(bien, mal) { return new Proxy({}, { get: function (_, k) {
+  if (k === 'withSuccessHandler') return function (f) { return armar(f, mal); };
+  if (k === 'withFailureHandler') return function (f) { return armar(bien, f); };
+  return function () {
+    fetch('https://script.google.com/macros/s/AKfycbwnC17sHTz8-fpMrk6kG652bD2EPFzMeWLzz8f-DjK47FeyyZ7K8sBBFY7b0o88ASrF/exec', { method: 'POST', credentials: 'omit', body: JSON.stringify({ f: k, args: [].slice.call(arguments) }) })
+      .then(function (r) { return r.json(); }).then(bien, mal);
+  };
+} }); } return armar(); })() } };
+</script>
+
+<meta charset="utf-8">
+<style>
+  :root { --rojo:#b3121d; --fondo:#f4f4f6; --tarjeta:#fff; --texto:#17181c; --suave:#6b6f78; --linea:#dcdde2; --verde:#16703c; --verdef:#e3f3e9; }
+  @media (prefers-color-scheme: dark) { :root { --fondo:#111214; --tarjeta:#1c1d21; --texto:#f0f1f4; --suave:#a0a4ae; --linea:#33353c; --verde:#7fd6a0; --verdef:#173324; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system, system-ui, Roboto, Arial, sans-serif; background:var(--fondo); color:var(--texto); font-size:17px; }
+  header { background:var(--rojo); color:#fff; padding:calc(12px + env(safe-area-inset-top)) 16px 12px; }
+  header b { font-size:18px; display:block; } header span { font-size:13px; opacity:.9; }
+  main { max-width:520px; margin:0 auto; padding:14px 14px 130px; }
+  input, button, textarea { font:inherit; color:var(--texto); border-radius:12px; }
+  input, textarea { width:100%; min-width:0; padding:14px; border:1px solid var(--linea); background:var(--tarjeta); margin-bottom:10px; }
+  textarea { resize:vertical; line-height:1.35; }
+  label { display:block; font-weight:700; margin:0 0 6px; }
+  button { cursor:pointer; border:1px solid var(--linea); background:var(--tarjeta); padding:14px; }
+  button:disabled { opacity:.4; cursor:default; }
+  .ancho { display:block; width:100%; margin-bottom:10px; }
+  .p { background:var(--rojo); border-color:var(--rojo); color:#fff; font-weight:700; }
+  .liso { border:0; background:none; color:var(--suave); text-decoration:underline; padding:10px; }
+  .centro { text-align:center; }
+  .t { background:var(--tarjeta); border:1px solid var(--linea); border-radius:14px; padding:14px; margin-bottom:10px; }
+  .fila { display:flex; align-items:center; justify-content:space-between; gap:10px; text-align:left; }
+  .suave { color:var(--suave); font-size:14px; }
+  .mal { color:var(--rojo); font-weight:700; }
+  .bien { color:var(--verde); font-weight:700; }
+  .valor { font-weight:700; white-space:nowrap; }
+  .anotar { color:var(--rojo); font-weight:700; white-space:nowrap; }
+  .semana { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
+  .semana button { width:48px; padding:10px 0; }
+  .hecho { font-size:14px; margin-top:4px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  h2 { font-size:21px; margin:4px 0 2px; }
+  footer { position:fixed; left:0; right:0; bottom:0; background:var(--tarjeta); border-top:1px solid var(--linea); padding:12px 14px calc(12px + env(safe-area-inset-bottom)); }
+  footer .fila { max-width:492px; margin:0 auto; }
+  #aviso { position:fixed; left:14px; right:14px; bottom:100px; max-width:492px; margin:0 auto; background:var(--texto); color:var(--fondo); padding:14px; border-radius:12px; display:none; z-index:5; }
+  .velo { position:fixed; inset:0; background:rgba(0,0,0,.65); display:flex; align-items:center; justify-content:center; padding:14px; z-index:3; }
+  .velo .t { width:100%; max-width:420px; margin:0; }
+  .hoja { width:100%; max-width:900px; height:100%; display:flex; flex-direction:column; gap:10px; background:var(--fondo); padding:10px; border-radius:14px; }
+  .hoja iframe { flex:1; background:#fff; border:0; border-radius:10px; }
+  .hoja button { margin:0; }
+  .dos { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+</style>
+</head>
+<body>
+<header><b>Relación de gastos</b><span id="quien">Sintralimenticia</span></header>
+<main id="m"></main>
+<footer id="pie" hidden></footer>
+<div id="aviso" role="status"></div>
+<script>
+  var llave = '', sem = null, ocupado = false;
+  var $ = function (id) { return document.getElementById(id); };
+
+  function el(tag, attrs, hijos) {
+    var e = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      if (k === 'texto') e.textContent = attrs[k];
+      else if (k.slice(0, 2) === 'on') e[k] = attrs[k];
+      else e.setAttribute(k, attrs[k]);
+    });
+    (hijos || []).forEach(function (h) { if (h) e.appendChild(h); });
+    return e;
+  }
+  function boton(texto, clase, hacer) { return el('button', { type: 'button', class: clase, texto: texto, onclick: hacer }); }
+  function pesos(n) { return '$' + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+  function numero(t) { return Number(String(t).replace(/\D/g, '')) || 0; }
+  var reloj;
+  function aviso(t) {
+    $('aviso').textContent = t; $('aviso').style.display = 'block';
+    clearTimeout(reloj); reloj = setTimeout(function () { $('aviso').style.display = 'none'; }, 5000);
+  }
+  /** Cada pantalla reemplaza a la anterior: nunca hay dos cosas para hacer a la vez. */
+  function pantalla(hijos) {
+    $('pie').hidden = true;
+    $('m').replaceChildren.apply($('m'), hijos.filter(Boolean));
+    window.scrollTo(0, 0);
+  }
+
+  // Preguntas dentro de la misma página: los avisos del navegador no salen igual en todos los equipos.
+  function preguntar(texto, luego) {
+    var velo = el('div', { class: 'velo' });
+    velo.appendChild(el('div', { class: 't', role: 'dialog' }, [el('div', { style: 'margin-bottom:12px', texto: texto }),
+      el('div', { class: 'dos' }, [boton('No', '', function () { velo.remove(); }), boton('Sí', 'p', function () { velo.remove(); luego(); })])]));
+    document.body.appendChild(velo);
+  }
+
+  function servidor(funcion, args, luego) {
+    if (ocupado) return;
+    ocupado = true; document.body.style.cursor = 'wait';
+    var fin = function () { ocupado = false; document.body.style.cursor = ''; };
+    var r = google.script.run
+      .withSuccessHandler(function (res) { fin(); luego(res); })
+      .withFailureHandler(function () { fin(); aviso('No hubo conexión. Intenta de nuevo.'); });
+    r[funcion].apply(r, args);
+  }
+  function pedir(accion, args, luego) {
+    servidor('pedir', [llave, accion, args], function (r) {
+      if (r.salio) { salir(); aviso(r.aviso || r.error); return; }
+      if (!r.ok) { aviso(r.error); return; }
+      luego(r);
+    });
+  }
+
+  // ---------- Entrar ----------
+  function salir() {
+    llave = ''; sem = null; $('quien').textContent = 'Sintralimenticia';
+    var u = el('input', { placeholder: 'Usuario', autocapitalize: 'none', autocorrect: 'off', autocomplete: 'username' });
+    var c = el('input', { placeholder: 'Clave', type: 'password', autocomplete: 'current-password' });
+    pantalla([el('form', { onsubmit: function (ev) {
+      ev.preventDefault();
+      servidor('entrar', [u.value, c.value], function (r) {
+        if (!r.ok) { aviso(r.error); return; }
+        llave = r.llave; $('quien').textContent = r.nombre;
+        if (r.cambiar) formClave(c.value); else cargar(null);
+      });
+    } }, [u, c, el('button', { class: 'p ancho', type: 'submit', texto: 'Entrar' }),
+      el('div', { class: 'centro' }, [boton('Primera vez u olvidé mi clave', 'liso', function () { olvido(u.value); })])])]);
+  }
+
+  function olvido(escrito) {
+    var u = el('input', { placeholder: 'Tu usuario', autocapitalize: 'none', autocorrect: 'off', autocomplete: 'username', value: escrito || '' });
+    pantalla([el('form', { onsubmit: function (ev) {
+      ev.preventDefault();
+      if (!u.value.trim()) { aviso('Escribe tu usuario.'); return; }
+      servidor('olvide', [u.value], function (r) { aviso(r.aviso); conCodigo(u.value); });
+    } }, [el('p', { texto: 'Te mandamos un código a tu correo.' }), u, el('button', { class: 'p ancho', type: 'submit', texto: 'Enviar código' }),
+      el('div', { class: 'centro' }, [boton('Volver', 'liso', salir)])])]);
+  }
+
+  function conCodigo(usuario) {
+    var c = el('input', { placeholder: 'Código de 6 números', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6' });
+    var n = el('input', { type: 'password', placeholder: 'Clave nueva (mínimo 8)', autocomplete: 'new-password' });
+    var n2 = el('input', { type: 'password', placeholder: 'Repite la clave nueva', autocomplete: 'new-password' });
+    pantalla([el('form', { onsubmit: function (ev) {
+      ev.preventDefault();
+      if (n.value !== n2.value) { aviso('Las dos claves nuevas no son iguales.'); return; }
+      servidor('restablecer', [usuario, c.value, n.value], function (r) {
+        if (!r.ok) { aviso(r.error); return; }
+        salir(); aviso(r.aviso);
+      });
+    } }, [el('p', { texto: 'Escribe el código que te llegó.' }), c, n, n2, el('button', { class: 'p ancho', type: 'submit', texto: 'Guardar clave' }),
+      el('div', { class: 'centro' }, [boton('Volver', 'liso', salir)])])]);
+  }
+
+  /** temporal = la clave que le entregaron, cuando es la primera vez: no puede seguir sin poner la suya. */
+  function formClave(temporal) {
+    var a = el('input', { type: 'password', placeholder: 'Clave actual', autocomplete: 'current-password' });
+    var n = el('input', { type: 'password', placeholder: 'Clave nueva (mínimo 8)', autocomplete: 'new-password' });
+    var n2 = el('input', { type: 'password', placeholder: 'Repite la clave nueva', autocomplete: 'new-password' });
+    if (temporal) { a.value = temporal; a.hidden = true; }
+    pantalla([el('form', { onsubmit: function (ev) {
+      ev.preventDefault();
+      if (n.value !== n2.value) { aviso('Las dos claves nuevas no son iguales.'); return; }
+      pedir('cambiarClave', { actual: a.value, nueva: n.value }, function () {});
+    } }, [el('p', { texto: temporal ? 'Es tu primera vez: pon una clave que solo tú sepas.' : 'Cambiar mi clave' }), a, n, n2,
+      el('button', { class: 'p ancho', type: 'submit', texto: 'Guardar clave' }),
+      el('div', { class: 'centro' }, [boton(temporal ? 'Salir' : 'Volver', 'liso', temporal ? salir : cuenta)])])]);
+  }
+
+  // ---------- La semana ----------
+  function cargar(lunes) { pedir('semana', { lunes: lunes }, pintar); }
+
+  function textoDia(d) {
+    return d.junta ? 'Junta Nacional: no se piden gastos' : d.permiso ? 'Permiso ' + String(d.permiso).replace('.', ',') + ' h' : 'Sin permiso';
+  }
+
+  // Día con permiso sindical en el que todavía no se ha escrito qué se hizo: se recuerda, pero no bloquea.
+  function debe(d) { return !!d.permiso && !d.junta && !d.futuro && !d.renglones.length; }
+
+  function filaDia(d) {
+    var r = d.renglones[0];
+    // Un día de Junta con algo anotado de antes sí se puede abrir, para quitarlo.
+    var abre = !sem.cerrada && (!d.junta || !!r);
+    var derecha = r ? el('span', { class: 'valor', texto: r.valor ? pesos(r.valor) : '✓' }) : abre ? el('span', { class: 'anotar', texto: debe(d) ? 'Falta escribir ›' : 'Anotar ›' }) : el('span');
+    var b = el('button', { type: 'button', class: 't ancho fila', onclick: function () { verDia(d); } }, [
+      el('span', {}, [el('b', { texto: d.nombre + ' ' + d.fecha.split(' ')[0] }),
+        el('div', { class: d.permiso ? 'bien' : 'suave', style: 'font-size:14px', texto: textoDia(d) }),
+        r ? el('div', { class: 'hecho', texto: r.concepto }) : null]), derecha]);
+    b.disabled = !abre;
+    if (sem.cerrada) b.style.opacity = 1;
+    return b;
+  }
+
+  function pintar(r) {
+    sem = r;
+    var h = r.hoja, hijos = [];
+    var ant = boton('‹', '', function () { cargar(r.anterior); }), sig = boton('›', '', function () { cargar(r.siguiente); });
+    ant.setAttribute('aria-label', 'Semana anterior'); sig.setAttribute('aria-label', 'Semana siguiente');
+    sig.disabled = !r.siguiente;
+    hijos.push(el('div', { class: 'semana' }, [ant, el('b', { class: 'centro', texto: r.titulo.replace(/ de \d{4}$/, '') }), sig]));
+
+    if (r.cerrada) {
+      hijos.push(el('div', { class: 't centro' }, [
+        el('div', { class: 'bien', texto: '✓ Guardada en tu historial' }),
+        el('div', { style: 'font-size:28px;font-weight:700;margin:4px 0', texto: pesos(r.total) }),
+        el('div', { class: 'suave', style: 'margin-bottom:12px', texto: h.numero + (h.entregada ? ' · ya la entregaste al tesorero' : ' · se acumula hasta que el tesorero la pida') }),
+        boton('Ver la hoja', 'ancho', function () { verHoja(h.numero); }),
+        h.entregada ? null : boton('Me equivoqué, quiero corregir', 'liso', function () {
+          preguntar('Se anula la ' + h.numero + ' y puedes cambiarla. Si ya la imprimiste, ese papel no sirve. ¿Seguro?',
+            function () { pedir('anular', { numero: h.numero }, pintar); });
+        })]));
+    } else {
+      hijos.push(el('p', { class: 'suave centro', texto: 'Toca un día para anotar lo que hiciste.' }));
+    }
+    r.dias.forEach(function (d) {
+      if (d.futuro && !d.junta) return;                       // los días que no han llegado no estorban
+      if (r.cerrada && !d.renglones.length) return;
+      hijos.push(filaDia(d));
+    });
+    if (r.pendiente.semanas) hijos.push(boton('Para el tesorero: ' + pesos(r.pendiente.total) + ' · ' + semanas(r.pendiente.semanas) + ' ›', 'ancho', misHojas));
+    hijos.push(el('div', { class: 'centro' }, [boton('Mi cuenta', 'liso', cuenta)]));
+    pantalla(hijos);
+    if (!r.cerrada) {
+      var terminar = boton('Revisar y guardar', 'p', revisar);
+      terminar.disabled = !r.dias.some(function (d) { return d.renglones.length; });
+      $('pie').replaceChildren(el('div', { class: 'fila' }, [el('div', {}, [el('div', { class: 'suave', texto: 'Total' }),
+        el('b', { style: 'font-size:24px', texto: pesos(r.total) })]), terminar]));
+      $('pie').hidden = false;
+    }
+  }
+
+  function reducir(archivo, luego) {
+    var img = new Image();
+    img.onload = function () {
+      var f = Math.min(1, 1200 / Math.max(img.width, img.height));
+      var c = document.createElement('canvas');
+      c.width = img.width * f; c.height = img.height * f;
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      luego(c.toDataURL('image/jpeg', 0.7).split(',')[1]);
+    };
+    img.onerror = function () { aviso('No se pudo leer la foto.'); };
+    img.src = URL.createObjectURL(archivo);
+  }
+
+  // ---------- Un día ----------
+  // Lo importante es qué se hizo; el valor va debajo y puede quedar vacío.
+  function verDia(d) {
+    var antes = d.renglones[0] || { concepto: '', valor: 0, conRecibo: false };
+    var valor = antes.valor, cambio = false, foto = '';
+
+    var que = el('textarea', { id: 'que', rows: '4', maxlength: '180', placeholder: 'Ejemplo: reunión con la empresa y atención a compañeros en la oficina' });
+    que.value = antes.concepto;
+    var cuanto = el('input', { id: 'cuanto', inputmode: 'numeric', placeholder: '$0', value: valor ? pesos(valor) : '' });
+    var cuentas_ = el('div', { style: 'margin:0 0 14px;font-size:14px' });
+    var guardar = boton('Guardar', 'p ancho', function () {
+      var lista = que.value.trim() ? [{ id: antes.id, concepto: que.value, valor: valor, foto: foto || undefined }] : [];
+      pedir('guardarDia', { dia: d.dia, renglones: lista }, function (r) { pintar(r); aviso(d.nombre + ' guardado ✓'); });
+    });
+    function cuentas() {
+      var escrito = !!que.value.trim(), sobra = valor - sem.tope;
+      var falta = !escrito && (valor || foto) ? 'Escribe qué hiciste ese día.' : '';
+      cuentas_.className = sobra > 0 || falta ? 'mal' : 'suave';
+      cuentas_.textContent = sobra > 0 ? 'Te pasaste ' + pesos(sobra) + '. El máximo por día es ' + pesos(sem.tope) + '.'
+        : falta || 'Máximo ' + pesos(sem.tope) + ' por día.';
+      guardar.disabled = !cambio || sobra > 0 || !!falta || (d.junta && escrito) || (!escrito && !d.renglones.length);
+    }
+    function tocar() { cambio = true; cuentas(); }
+    que.oninput = tocar;
+    cuanto.oninput = function () { valor = numero(cuanto.value); cuanto.value = valor ? pesos(valor) : ''; tocar(); };
+
+    var archivo = el('input', { type: 'file', accept: 'image/*', hidden: '' });
+    var botonFoto = boton(antes.conRecibo ? '✓ Foto del recibo guardada' : 'Foto del recibo (opcional)', 'ancho', function () { archivo.click(); });
+    archivo.onchange = function () {
+      if (archivo.files[0]) reducir(archivo.files[0], function (b64) { foto = b64; botonFoto.textContent = '✓ Foto lista'; tocar(); });
+    };
+
+    pantalla([
+      boton('‹ Volver', 'liso', function () {
+        if (cambio) preguntar('No has guardado. ¿Salir sin guardar?', function () { pintar(sem); }); else pintar(sem);
+      }),
+      el('h2', { texto: d.nombre + ' ' + d.fecha }),
+      el('div', { class: d.permiso ? 'bien' : 'suave', style: 'margin-bottom:16px;font-size:15px', texto: textoDia(d) }),
+      d.junta ? el('p', { class: 'mal', texto: 'Ese día hay Junta Nacional. Borra lo anotado y guarda.' }) : null,
+      el('label', { for: 'que', texto: '¿Qué hiciste este día?' }), que,
+      el('label', { for: 'cuanto', texto: '¿Cuánto gastaste?' }), cuanto, cuentas_, botonFoto, archivo, guardar
+    ]);
+    cuentas();
+  }
+
+  // ---------- Revisar antes de imprimir ----------
+  function revisar() {
+    var lineas = [], faltan = sem.dias.filter(debe);
+    sem.dias.forEach(function (d) {
+      if (!d.renglones.length) return;
+      lineas.push(el('div', { style: 'margin:8px 0 2px' }, [el('b', { texto: d.nombre + ' ' + d.fecha.split(' ')[0] })]));
+      d.renglones.forEach(function (r) { lineas.push(el('div', { class: 'fila' }, [el('span', { texto: r.concepto }), el('span', { class: 'valor', texto: r.valor ? pesos(r.valor) : '' })])); });
+    });
+    pantalla([
+      boton('‹ Volver y corregir', 'liso', function () { pintar(sem); }),
+      el('h2', { texto: 'Revisa antes de guardar' }),
+      el('div', { class: 't' }, lineas.concat([el('hr', { style: 'border:0;border-top:1px solid var(--linea);margin:12px 0' }),
+        el('div', { class: 'fila' }, [el('b', { texto: 'TOTAL' }), el('b', { style: 'font-size:24px', texto: pesos(sem.total) })]),
+        el('div', { class: 'suave', texto: sem.enLetras })])),
+      faltan.length ? el('p', { class: 'mal centro', texto: 'No va en la hoja, porque no escribiste qué hiciste: ' +
+        faltan.map(function (d) { return d.nombre.toLowerCase() + ' ' + d.fecha.split(' ')[0]; }).join(', ') + '.' }) : null,
+      el('p', { class: 'suave centro', texto: 'Con esto se cierra tu semana y queda guardada. La imprimes cuando el tesorero la pida.' }),
+      boton('Está bien, guardar', 'p ancho', function () { pedir('terminar', { lunes: sem.lunes }, function (r) { pintar(r); aviso('Semana guardada ✓'); }); })
+    ]);
+  }
+
+  // ---------- Mi cuenta y las hojas ----------
+  function cuenta() {
+    pantalla([
+      boton('‹ Volver', 'liso', function () { cargar(sem && sem.lunes); }),
+      boton('Para el tesorero e historial', 'ancho', misHojas),
+      boton('Cambiar mi clave', 'ancho', function () { formClave(); }),
+      boton('Salir', 'ancho', salir)
+    ]);
+  }
+
+  function semanas(n) { return n + (n === 1 ? ' semana' : ' semanas'); }
+  function corta(s) { return s.replace(/ de \d{4}$/, ''); }
+
+  // Lo que se le debe al tesorero (se acumula hasta que él lo pida) y, debajo, lo que ya se entregó.
+  function misHojas() { pedir('misHojas', {}, pintarHistorial); }
+
+  function pintarHistorial(r) {
+    var guardadas = r.hojas.filter(function (h) { return h.estado === 'Terminada'; });
+    var pendientes = guardadas.filter(function (h) { return !h.entregada; }).reverse();
+    var entregadas = guardadas.filter(function (h) { return h.entregada; });
+    var hijos = [boton('‹ Volver', 'liso', function () { cargar(sem && sem.lunes); }), el('h2', { texto: 'Para el tesorero' })];
+    r.sinGuardar.forEach(function (s) {
+      hijos.push(boton('Sin guardar: semana ' + corta(s.semana) + ' ›', 'ancho mal', function () { cargar(s.lunes); }));
+    });
+    if (!pendientes.length) hijos.push(el('p', { class: 'suave', texto: 'No tienes semanas pendientes.' }));
+    var casillas = [], total = el('b', { style: 'font-size:24px' });
+    function marcadas() { return casillas.filter(function (c) { return c.caja.checked; }).map(function (c) { return c.h; }); }
+    function sumar() {
+      var m = marcadas();
+      total.textContent = pesos(m.reduce(function (s, h) { return s + h.total; }, 0));
+      imprimir.disabled = entregar.disabled = !m.length;
+    }
+    function numeros() { return marcadas().map(function (h) { return h.numero; }); }
+    pendientes.forEach(function (h) {
+      var caja = el('input', { type: 'checkbox', style: 'width:24px;height:24px;margin:0 12px 0 0;flex:none' });
+      caja.checked = true; caja.onchange = sumar;
+      casillas.push({ caja: caja, h: h });
+      hijos.push(el('label', { class: 't ancho fila', style: 'font-weight:400' }, [caja,
+        el('span', { style: 'flex:1' }, [el('b', { texto: 'Semana ' + corta(h.semana) }), el('div', { class: 'suave', texto: h.numero })]),
+        el('span', { class: 'valor', texto: pesos(h.total) })]));
+    });
+    var imprimir = boton('Imprimir', 'p ancho', function () {
+      pedir('acumulado', { numeros: numeros() }, function (x) { mostrar('Acumulado', x.html); });
+    });
+    var entregar = boton('Ya se las entregué al tesorero', 'ancho', function () {
+      var n = numeros();
+      preguntar('¿Ya le entregaste ' + semanas(n.length) + ' al tesorero? Salen de la lista de pendientes.',
+        function () { pedir('entregar', { numeros: n }, pintarHistorial); });
+    });
+    if (pendientes.length) {
+      hijos.push(el('div', { class: 'fila', style: 'margin:6px 0 12px' }, [el('span', { class: 'suave', texto: 'Total marcado' }), total]), imprimir, entregar);
+      sumar();
+    }
+    if (entregadas.length) hijos.push(el('h2', { texto: 'Ya entregadas' }));
+    entregadas.forEach(function (h) {
+      hijos.push(el('button', { type: 'button', class: 't ancho fila', onclick: function () { verHoja(h.numero); } }, [
+        el('span', {}, [el('b', { texto: 'Semana ' + corta(h.semana) }), el('div', { class: 'suave', texto: h.numero })]),
+        el('span', { class: 'valor', texto: pesos(h.total) })]));
+      hijos.push(el('div', { class: 'centro' }, [boton('No la he entregado', 'liso', function () {
+        pedir('entregar', { numeros: [h.numero], deshacer: true }, pintarHistorial);
+      })]));
+    });
+    pantalla(hijos);
+  }
+
+  // La hoja: se ve primero y de ahí se manda a la impresora (solo la hoja, no la pantalla).
+  function verHoja(numero) {
+    pedir('hoja', { numero: numero }, function (r) { mostrar('Hoja ' + r.numero, r.html); });
+  }
+
+  function mostrar(titulo, html) {
+    var papel = el('iframe', { title: titulo });
+    // En el celular la hoja se encoge para verse entera. Solo en pantalla: al imprimir sale a tamaño normal.
+    papel.onload = function () {
+      var d = papel.contentDocument, f = papel.clientWidth / (d.documentElement.scrollWidth + 16);
+      if (f < 0.96) d.head.appendChild(el('style', { texto: '@media screen { body { zoom:' + f.toFixed(3) + '; } }' }));
+    };
+    papel.srcdoc = html;
+    $('aviso').style.display = 'none';
+    var velo = el('div', { class: 'velo' });
+    velo.appendChild(el('div', { class: 'hoja' }, [
+      boton('Cerrar', 'liso', function () { velo.remove(); }),
+      papel,
+      boton('Imprimir', 'p', function () { papel.contentWindow.focus(); papel.contentWindow.print(); })
+    ]));
+    document.body.appendChild(velo);
+  }
+
+  salir();
+</script>
+</body>
+</html>
