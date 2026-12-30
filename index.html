@@ -215,8 +215,8 @@ window.google = { script: { run: (function () { function armar(bien, mal) { retu
 
   function filaDia(d) {
     var r = d.renglones[0];
-    // Un día de Junta con algo anotado de antes sí se puede abrir, para quitarlo.
-    var abre = !sem.cerrada && (!d.junta || !!r);
+    // Un día de Junta o sin permiso con algo anotado de antes sí se puede abrir, para quitarlo.
+    var abre = !sem.cerrada && (!!r || (!!d.permiso && !d.junta));
     var derecha = r ? el('span', { class: 'valor', texto: r.valor ? pesos(r.valor) : '✓' }) : abre ? el('span', { class: 'anotar', texto: debe(d) ? 'Falta escribir ›' : 'Anotar ›' }) : el('span');
     var b = el('button', { type: 'button', class: 't ancho fila', onclick: function () { verDia(d); } }, [
       el('span', {}, [el('b', { texto: d.nombre + ' ' + d.fecha.split(' ')[0] }),
@@ -245,14 +245,12 @@ window.google = { script: { run: (function () { function armar(bien, mal) { retu
           preguntar('Se anula la ' + h.numero + ' y puedes cambiarla. Si ya la imprimiste, ese papel no sirve. ¿Seguro?',
             function () { pedir('anular', { numero: h.numero }, pintar); });
         })]));
-    } else {
-      hijos.push(el('p', { class: 'suave centro', texto: 'Toca un día para anotar lo que hiciste.' }));
     }
-    r.dias.forEach(function (d) {
-      if (d.futuro && !d.junta) return;                       // los días que no han llegado no estorban
-      if (r.cerrada && !d.renglones.length) return;
-      hijos.push(filaDia(d));
-    });
+    // Solo salen los días con permiso sindical; los que no han llegado no estorban.
+    var dias = r.dias.filter(function (d) { return d.renglones.length || (!r.cerrada && d.permiso && !d.futuro); });
+    if (!r.cerrada) hijos.push(el('p', { class: 'suave centro', texto: dias.length ? 'Toca un día para anotar lo que hiciste.'
+      : 'No tienes permisos sindicales registrados en esta semana. Con las flechas puedes ver otra.' }));
+    dias.forEach(function (d) { hijos.push(filaDia(d)); });
     hijos.push(el('div', { class: 'centro' }, [boton('Mi cuenta', 'liso', cuenta)]));
     pantalla(hijos);
     $('pie').replaceChildren(el('div', { class: 'fila' }, [el('div', {}, [el('div', { class: 'suave', texto: 'Total de la semana' }),
@@ -294,7 +292,7 @@ window.google = { script: { run: (function () { function armar(bien, mal) { retu
       cuentas_.className = sobra > 0 || falta ? 'mal' : 'suave';
       cuentas_.textContent = sobra > 0 ? 'Te pasaste ' + pesos(sobra) + '. El máximo por día es ' + pesos(sem.tope) + '.'
         : falta || 'Máximo ' + pesos(sem.tope) + ' por día.';
-      guardar.disabled = !cambio || sobra > 0 || !!falta || (d.junta && escrito) || (!escrito && !d.renglones.length);
+      guardar.disabled = !cambio || sobra > 0 || !!falta || ((d.junta || !d.permiso) && escrito) || (!escrito && !d.renglones.length);
     }
     function tocar() { cambio = true; cuentas(); }
     que.oninput = tocar;
@@ -312,7 +310,7 @@ window.google = { script: { run: (function () { function armar(bien, mal) { retu
       }),
       el('h2', { texto: d.nombre + ' ' + d.fecha }),
       el('div', { class: d.permiso ? 'bien' : 'suave', style: 'margin-bottom:16px;font-size:15px', texto: textoDia(d) }),
-      d.junta ? el('p', { class: 'mal', texto: 'Ese día hay Junta Nacional. Borra lo anotado y guarda.' }) : null,
+      d.junta || !d.permiso ? el('p', { class: 'mal', texto: (d.junta ? 'Ese día hay Junta Nacional.' : 'Ese día no tienes permiso sindical.') + ' Borra lo anotado y guarda.' }) : null,
       el('label', { for: 'que', texto: '¿Qué hiciste este día?' }), que,
       el('label', { for: 'cuanto', texto: '¿Cuánto gastaste?' }), cuanto, cuentas_, botonFoto, archivo, guardar
     ]);
